@@ -52,9 +52,14 @@ optie en wordt vanaf 0.2.0 niet meer gebruikt. De webinterface leest de lokale s
 nog wel elke 15 seconden; dat veroorzaakt geen extra Bird Buddy-cloudverzoeken.
 
 De add-on leest de laatste 7 dagen; `history_days` bepaalt de periode, `keep_cards`
-het aantal lokaal bewaarde kaartjes (standaard 100). Media en de database staan in
-`/share/birdbuddy`; neem die map mee in je back-ups. Een recente periode is geen
-volledige import van je bestaande vogelcollecties.
+het aantal lokaal bewaarde kaartjes (standaard 100). Met `max_media_storage_mib`
+stel je het totale budget voor lokale mediabestanden in (standaard 1024 MiB).
+De add-on ruimt de oudste afgehandelde kaartjes eerst op en stopt een download
+als er te weinig ruimte vrijgemaakt kan worden. Als je de limiet verlaagt,
+kunnen al opgeslagen kaartjes met openstaande verzendingen tijdelijk boven het
+budget uitkomen. De limiet geldt voor foto's, video's en gedeeltelijke downloads
+in `/share/birdbuddy`. De SQLite-database, back-ups en SFTP-kopieën hebben hun
+eigen opslag. Een recente periode geeft een deel van je bestaande vogelcollecties weer.
 
 Nieuwe, ongeopende kaartjes moeten via `identify_postcard` worden geïdentificeerd
 om hun media te verkrijgen. Dit kan Bird Buddy's AI-identificatie starten en de

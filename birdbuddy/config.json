@@ -1,6 +1,6 @@
 {
   "name": "Bird Buddy",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "slug": "birdbuddy",
   "description": "Recente Bird Buddy-kaartjes, apparaatstatus, Telegram en SFTP",
   "arch": [
@@ -24,6 +24,7 @@
     "poll_seconds": 300,
     "history_days": 7,
     "keep_cards": 100,
+    "max_media_storage_mib": 1024,
     "telegram": {
       "enabled": false,
       "chat_id": "",
@@ -52,6 +53,7 @@
     "poll_seconds": "int(60,3600)",
     "history_days": "int(1,90)",
     "keep_cards": "int(10,1000)",
+    "max_media_storage_mib": "int(1,1048576)",
     "telegram": {
       "enabled": "bool",
       "chat_id": "str",

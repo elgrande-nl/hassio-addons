@@ -65,6 +65,42 @@ class ScheduleTests(unittest.TestCase):
 
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_download_evicts_oldest_media_and_preserves_pending_media(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(tmp)
+            self.addCleanup(store.db.close)
+            for index, pending in enumerate((True, False, False), start=1):
+                name = f"bird{index}.jpg"
+                (store.root / name).write_bytes(b"x" * 10)
+                store.add({"id": name, "created": f"2026-01-0{index}",
+                           "title": "Bird", "media": [{"file": name}]},
+                          {"telegram": False} if pending else {})
+
+            monitor = Monitor({"email": "test", "password": "test", "keep_cards": 100}, store)
+            monitor.max_media_bytes = 40
+            response = MagicMock()
+            response.headers = {"Content-Type": "image/jpeg"}
+            response.content.readexactly = AsyncMock(return_value=b"\xff\xd8\xff" + b"x" * 9)
+
+            async def chunks(size):
+                yield b"x" * 8
+
+            response.content.iter_chunked = chunks
+            monitor.session = MagicMock()
+            monitor.session.get.return_value.__aenter__.return_value = response
+            await monitor.download("https://example.com", "new.jpg")
+            self.assertEqual(store.media_usage(), 40)
+            self.assertTrue((store.root / "bird1.jpg").exists())
+            self.assertFalse((store.root / "bird2.jpg").exists())
+            self.assertTrue((store.root / "bird3.jpg").exists())
+
+            monitor.max_media_bytes = 45
+            with self.assertRaisesRegex(MediaError, "Lokale medialimiet bereikt"):
+                await monitor.download("https://example.com", "overflow.jpg")
+            self.assertEqual(store.media_usage(), 30)
+            self.assertFalse((store.root / "overflow.part").exists())
+            self.assertFalse((store.root / "overflow.jpg").exists())
+
     async def test_binary_download_checks_signature_and_cleans_rejected_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(tmp)

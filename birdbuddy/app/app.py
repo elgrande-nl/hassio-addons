@@ -19,7 +19,9 @@ from birdbuddy.client import BirdBuddy
 from birdbuddy.postcards import CollectedPostcard
 
 LOG = logging.getLogger("birdbuddy_addon")
-MAX_MEDIA = 100 * 1024 * 1024
+MIB = 1024 * 1024
+MAX_MEDIA = 100 * MIB
+DEFAULT_MAX_MEDIA_STORAGE_MIB = 1024
 MAX_TELEGRAM_BATCH = 20 * 1024 * 1024
 MAX_DELIVERIES_PER_CYCLE = 4
 
@@ -141,18 +143,31 @@ class Store:
                 self.db.execute("INSERT INTO deliveries VALUES (?,?,?,NULL)", (
                     card["id"], destination, int(skip)))
 
-    def prune(self, keep):
+    def media_usage(self):
+        return sum(path.stat().st_size for path in self.root.iterdir()
+                   if path.suffix in (".jpg", ".mp4", ".part") and path.is_file())
+
+    def prune(self, keep, max_bytes=None):
+        usage = self.media_usage() if max_bytes is not None else 0
+        cards = self.cards()
         # Unsent media stays on disk until delivery succeeds.
-        for card in self.cards()[keep:]:
+        for index in range(len(cards) - 1, -1, -1):
+            if index < keep and (max_bytes is None or usage <= max_bytes):
+                break
+            card = cards[index]
             pending = self.db.execute(
                 "SELECT 1 FROM deliveries WHERE card=? AND done=0", (card["id"],)).fetchone()
             if pending:
                 continue
             for media in card["media"]:
-                (self.root / media["file"]).unlink(missing_ok=True)
+                path = self.root / media["file"]
+                if path.exists():
+                    usage -= path.stat().st_size
+                    path.unlink()
             with self.db:
                 self.db.execute("DELETE FROM deliveries WHERE card=?", (card["id"],))
                 self.db.execute("DELETE FROM cards WHERE id=?", (card["id"],))
+        return usage
 
 
 def sftp_upload(config, local, filename):
@@ -191,6 +206,7 @@ class Monitor:
         self.telegram_lock = asyncio.Lock()
         self.telegram_test_lock = asyncio.Lock()
         self.manual_refresh = False
+        self.max_media_bytes = config.get("max_media_storage_mib", DEFAULT_MAX_MEDIA_STORAGE_MIB) * MIB
         saved = self.store.get("poll_schedule")
         self.schedule = validate_schedule(json.loads(saved) if saved else config.get(
             "polling", {"mode": "hourly", "time": "08:00", "timezone": "Europe/Amsterdam"}))
@@ -199,6 +215,19 @@ class Monitor:
     async def download(self, url, filename):
         target = self.store.root / filename
         temporary = target.with_suffix(".part")
+        # A previous interrupted download can leave this file behind.
+        temporary.unlink(missing_ok=True)
+        remaining = self.max_media_bytes - self.store.media_usage()
+
+        def reserve(size, written):
+            nonlocal remaining
+            if size > remaining:
+                # The partial file already counts toward usage.
+                usage = self.store.prune(self.config["keep_cards"], self.max_media_bytes - (size - written))
+                remaining = self.max_media_bytes - usage + written
+                if size > remaining:
+                    raise MediaError("Lokale medialimiet bereikt. Verhoog max_media_storage_mib of maak ruimte vrij.")
+
         try:
             async with self.session.get(url, timeout=aiohttp.ClientTimeout(total=120)) as response:
                 response.raise_for_status()
@@ -217,13 +246,18 @@ class Monitor:
                         "Download bevat geen herkenbare JPEG-, PNG-, GIF-, WebP- of MP4-media "
                         f"(Content-Type: {safe_type}). Mogelijk een foutpagina of verlopen downloadadres")
                 size = len(prefix)
+                reserve(size, 0)
                 with temporary.open("wb") as output:
                     output.write(prefix)
                     async for chunk in response.content.iter_chunked(65536):
-                        size += len(chunk)
-                        if size > MAX_MEDIA:
+                        next_size = size + len(chunk)
+                        if next_size > MAX_MEDIA:
                             raise MediaError("Mediabestand is groter dan de limiet van 100 MiB.")
+                        if next_size > remaining:
+                            output.flush()
+                            reserve(next_size, size)
                         output.write(chunk)
+                        size = next_size
             temporary.replace(target)
         finally:
             temporary.unlink(missing_ok=True)
@@ -456,6 +490,7 @@ class Monitor:
             LOG.warning("%s | %s", self.status["error"], locations)
 
     async def run(self):
+        self.store.prune(self.config["keep_cards"], self.max_media_bytes)
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
             self.session = session
             while True:
@@ -482,7 +517,7 @@ class Monitor:
                     self.status["next_poll"] = None
                 await self.check(include_cards=include_cards)
                 await self.deliver()
-                self.store.prune(self.config["keep_cards"])
+                self.store.prune(self.config["keep_cards"], self.max_media_bytes)
 
 
 
@@ -580,7 +615,7 @@ def make_app(monitor):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    LOG.info("Bird Buddy add-on 0.2.1 gestart (PID %d)", os.getpid())
+    LOG.info("Bird Buddy add-on 0.2.2 gestart (PID %d)", os.getpid())
     config = json.loads(Path("/data/options.json").read_text())
     store = Store("/share/birdbuddy")
     web.run_app(make_app(Monitor(config, store)), host="0.0.0.0", port=8099, access_log=None)

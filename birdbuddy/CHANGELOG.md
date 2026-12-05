@@ -1,3 +1,8 @@
+# 0.2.2
+
+- Voeg een instelbare limiet toe voor lokale media, standaard 1024 MiB.
+- Ruim de oudste afgehandelde kaartjes op en begrens downloads als de opslaglimiet is bereikt.
+
 # 0.2.1
 
 - Splits apparaatstatus en kaartjes: maximaal één expliciete statuspoging per 24 uur.
