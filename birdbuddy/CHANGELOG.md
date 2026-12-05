@@ -1,3 +1,7 @@
+# 0.2.3
+
+- Ruim bij het starten achtergebleven Bird Buddy-mediabestanden en onvoltooide downloads op.
+
 # 0.2.2
 
 - Voeg een instelbare limiet toe voor lokale media, standaard 1024 MiB.

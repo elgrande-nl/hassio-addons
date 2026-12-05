@@ -7,6 +7,9 @@ webinterface vanuit Home Assistant. Telegram en SFTP staan standaard uit.
 
 Stel `max_media_storage_mib` in voor de lokale foto’s en video’s in
 `/share/birdbuddy`. De standaard is 1024 MiB (1 GiB).
+Bij de eerste start na installatie of update past de add-on de bewaarlimieten
+direct toe en ruimt hij achtergebleven eigen mediabestanden op. Kaartjes met
+openstaande verzendingen blijven bewaard.
 
 Telegram gebruikt de bestaande Home Assistant-bot en vereist toegang tot
 `/share/birdbuddy` via `homeassistant.allowlist_external_dirs`.

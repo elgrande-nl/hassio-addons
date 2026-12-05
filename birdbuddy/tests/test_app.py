@@ -15,6 +15,29 @@ from birdbuddy.feed import FeedNode
 
 
 class StoreTests(unittest.TestCase):
+    def test_startup_cleanup_removes_only_unregistered_birdbuddy_media(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(tmp)
+            self.addCleanup(store.db.close)
+            pending = "a" * 64 + ".mp4"
+            orphan = "b" * 64 + ".jpg"
+            partial = "c" * 64 + ".part"
+            expired = "d" * 64 + ".jpg"
+            unrelated = "my-video.mp4"
+            for name in (pending, orphan, partial, expired, unrelated):
+                (store.root / name).write_bytes(b"media")
+            store.add({"id": "pending", "created": "2026-01-01",
+                       "title": "Bird", "media": [{"file": pending}]}, {"sftp": False})
+            store.add({"id": "expired", "created": "2025-01-01",
+                       "title": "Bird", "media": [{"file": expired}]}, {})
+
+            store.remove_orphan_media()
+            self.assertTrue((store.root / expired).exists())
+            store.prune(0, 0)
+
+            self.assertEqual({path.name for path in store.root.iterdir()},
+                             {"cards.db", pending, unrelated})
+
     def test_pending_media_survives_retention(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(tmp)

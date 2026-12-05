@@ -1,6 +1,6 @@
 {
   "name": "Bird Buddy",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "slug": "birdbuddy",
   "description": "Recente Bird Buddy-kaartjes, apparaatstatus, Telegram en SFTP",
   "arch": [

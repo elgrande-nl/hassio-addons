@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import posixpath
+import re
 import sqlite3
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,7 @@ LOG = logging.getLogger("birdbuddy_addon")
 MIB = 1024 * 1024
 MAX_MEDIA = 100 * MIB
 DEFAULT_MAX_MEDIA_STORAGE_MIB = 1024
+MANAGED_MEDIA_NAME = re.compile(r"[0-9a-f]{64}\.(?:jpg|mp4|part)")
 MAX_TELEGRAM_BATCH = 20 * 1024 * 1024
 MAX_DELIVERIES_PER_CYCLE = 4
 
@@ -146,6 +148,13 @@ class Store:
     def media_usage(self):
         return sum(path.stat().st_size for path in self.root.iterdir()
                    if path.suffix in (".jpg", ".mp4", ".part") and path.is_file())
+
+    def remove_orphan_media(self):
+        registered = {media["file"] for card in self.cards() for media in card["media"]}
+        for path in self.root.iterdir():
+            if (MANAGED_MEDIA_NAME.fullmatch(path.name) and path.name not in registered
+                    and path.is_file()):
+                path.unlink(missing_ok=True)
 
     def prune(self, keep, max_bytes=None):
         usage = self.media_usage() if max_bytes is not None else 0
@@ -490,6 +499,7 @@ class Monitor:
             LOG.warning("%s | %s", self.status["error"], locations)
 
     async def run(self):
+        self.store.remove_orphan_media()
         self.store.prune(self.config["keep_cards"], self.max_media_bytes)
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
             self.session = session
@@ -615,7 +625,7 @@ def make_app(monitor):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    LOG.info("Bird Buddy add-on 0.2.2 gestart (PID %d)", os.getpid())
+    LOG.info("Bird Buddy add-on 0.2.3 gestart (PID %d)", os.getpid())
     config = json.loads(Path("/data/options.json").read_text())
     store = Store("/share/birdbuddy")
     web.run_app(make_app(Monitor(config, store)), host="0.0.0.0", port=8099, access_log=None)
